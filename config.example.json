@@ -1,0 +1,17 @@
+{
+  "telegram_chat_id": "YOUR_TELEGRAM_USER_ID",
+  "sender_name": "YOUR_NAME",
+  "company_name": "YOUR_COMPANY",
+  "website_url": "https://YOUR_WEBSITE",
+  "one_line_pitch": "YOUR_ONE_SENTENCE_ABOUT_WHAT_YOU_DO.",
+  "outreach_gmail": "YOUR_OUTREACH_GMAIL@gmail.com",
+  "n8n_base_url": "https://YOUR_N8N_ADDRESS",
+  "next_card_path": "YOUR-OWN-LONG-RANDOM-TEXT",
+  "timezone": "Africa/Lagos",
+  "table_ids": {
+    "leads": "YOUR_TABLE_ID",
+    "cards": "YOUR_TABLE_ID",
+    "do_not_contact": "YOUR_TABLE_ID",
+    "my_picks": "YOUR_TABLE_ID"
+  }
+}

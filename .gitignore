@@ -1,0 +1,5 @@
+# your own settings and the configured copies contain YOUR ids and addresses: never commit them
+config.json
+configured/
+*.env
+.env*
