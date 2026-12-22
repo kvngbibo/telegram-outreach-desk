@@ -1,0 +1,695 @@
+{
+  "name": "Outreach desk - email follow-ups (day 3, 7 and 14)",
+  "nodes": [
+    {
+      "id": "ccd8a90b-298a-45e2-b2c7-b3b7102c2ad4",
+      "name": "Every morning 9:47",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9,
+              "triggerAtMinute": 47
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0d41bb7e-0ff6-4143-8100-8268e936d958",
+      "name": "Load do-not-contact",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_DNC__"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5f3a76f4-7cdc-4ca0-a4f9-ee3e84563eff",
+      "name": "Load email leads",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "channel",
+              "condition": "eq",
+              "keyValue": "email"
+            },
+            {
+              "keyName": "status",
+              "condition": "like",
+              "keyValue": "sent%"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4380060b-c614-4e9e-b0ba-993c778d7a34",
+      "name": "Who needs a follow-up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// ---- YOUR SETTINGS (filled in by scripts/configure.py, no need to edit by hand) ----\nconst SENDER_NAME = '__SENDER_NAME__';\nconst COMPANY = '__COMPANY_NAME__';\nconst OUTREACH_GMAIL = '__OUTREACH_GMAIL__';\n// ------------------------------------------------------------------------------\n// Stage comes from the lead's 'followup' column: empty = day 3 | 'card sent' or 'follow-up sent' = day 7 | 'card 7 sent' or 'follow-up 7 sent' = day 14 | anything else = finished (replied, said stop, bounced, skipped, day 14 done).\n// Skipped when: Do-not-contact list, they replied, said stop or bounced (a reply or bounce in the outreach inbox = no card, saved on the lead).\nconst now = DateTime.now().setZone('__TIMEZONE__');\nconst key = c => String(c || '').trim().toLowerCase();\nconst block = new Set();\ntry { $('Load do-not-contact').all().forEach(i => { const c = key(i.json && i.json.contact); if (c) block.add(c); }); } catch (e) {}\nconst words = s => (String(s || '').match(/\\S+/g) || []).length;\nconst enc = encodeURIComponent;\nconst STOP = \"Reply stop and I'll close this here.\";\nconst SIGN = '\\n\\n' + SENDER_NAME + '\\n' + COMPANY;\nconst typeOf = c => { c = String(c || '').toLowerCase(); if (/hotel|lodge|guest ?house|resort|suites/.test(c)) return 'hotel'; if (/real estate|estate|propert|land/.test(c)) return 'realestate'; if (/clinic|dental|hospital|pharmac|medical|health|diagnostic/.test(c)) return 'clinic'; if (/school|academy|college|nursery|tutorial|education|institute/.test(c)) return 'school'; if (/bak|cake|pastr/.test(c)) return 'bakery'; if (/salon|barber|beauty|spa\\b|hair|nail|makeup|lash/.test(c)) return 'salon'; if (/fashion|cloth|boutique|apparel|tailor|shoe|jewel/.test(c)) return 'fashion'; if (/logistic|delivery|courier|dispatch|freight|haulage|transport|shipping/.test(c)) return 'logistics'; if (/event|wedding|planner|decor|venue/.test(c)) return 'events'; if (/restaurant|food|cafe|kitchen|eatery|catering|grill|lounge|chop/.test(c)) return 'food'; return 'other'; };\nconst T = {\n  salon: [`Good day, a quick follow-up on my note about bringing customers back. Do you ever wonder how many regulars simply forgot to rebook? If it helps, I can show you how it could work for your business.`, `One idea for your business: each morning you see who is overdue, with the message ready to send in one tap. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If bringing customers back ever becomes a headache, I am one message away.`],\n  bakery: [`Good day, a quick follow-up on my note about custom orders. How do you make sure no custom order slips between DMs and calls? If it helps, I can show you how it could work for your business.`, `One idea for your business: every order, date and deposit goes on one list, with a reminder the day before. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If custom orders ever becomes a headache, I am one message away.`],\n  fashion: [`Good day, a quick follow-up on my note about price questions from shoppers. What happens when a shopper asks \"how much?\" and you are busy? If it helps, I can show you how it could work for your business.`, `One idea for your business: buyers get the price and link in seconds, even at midnight. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If price questions from shoppers ever becomes a headache, I am one message away.`],\n  school: [`Good day, a quick follow-up on my note about fee follow-up. How much of your staff's week goes into chasing fee balances? If it helps, I can show you how it could work for your business.`, `One idea for your business: parents get a polite reminder before the due date and you are told when they pay. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If fee follow-up ever becomes a headache, I am one message away.`],\n  clinic: [`Good day, a quick follow-up on my note about missed appointments. How often does a patient forget and the slot goes unused? If it helps, I can show you how it could work for your business.`, `One idea for your business: each patient is reminded the day before and confirms with one tap. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If missed appointments ever becomes a headache, I am one message away.`],\n  hotel: [`Good day, a quick follow-up on my note about late-night guest enquiries. What happens when a guest asks about rates after reception closes? If it helps, I can show you how it could work for your business.`, `One idea for your business: guests get an answer in seconds and the booking goes straight to reception. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If late-night guest enquiries ever becomes a headache, I am one message away.`],\n  logistics: [`Good day, a quick follow-up on my note about delivery updates. How many calls a day are just \"where is my package?\" If it helps, I can show you how it could work for your business.`, `One idea for your business: customers get an update at each stop, so your phone stays free. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If delivery updates ever becomes a headache, I am one message away.`],\n  realestate: [`Good day, a quick follow-up on my note about property enquiries. How fast does a new enquiry get a reply while your agents are out showing homes? If it helps, I can show you how it could work for your business.`, `One idea for your business: enquiries get an instant reply and the viewing is booked for an agent. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If property enquiries ever becomes a headache, I am one message away.`],\n  events: [`Good day, a quick follow-up on my note about deposits and balances. How do you remind clients about the balance after a deposit? If it helps, I can show you how it could work for your business.`, `One idea for your business: reminders go out on time and each payment is confirmed. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If deposits and balances ever becomes a headache, I am one message away.`],\n  food: [`Good day, a quick follow-up on my note about busy-hour orders. What happens to orders when the kitchen is at its busiest? If it helps, I can show you how it could work for your business.`, `One idea for your business: menu questions are answered for you and every order goes on one list for the kitchen. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If busy-hour orders ever becomes a headache, I am one message away.`],\n  other: [`Good day, a quick follow-up on my note about customer enquiries. What happens when a customer messages and your team is busy? If it helps, I can show you how it could work for your business.`, `One idea for your business: common questions are answered instantly and you are alerted when someone needs you. It runs 24/7, and your team only steps in when needed. Happy to explain in a short chat.`, `I will leave it here so I do not crowd your inbox. If customer enquiries ever becomes a headache, I am one message away.`]\n};\nconst stageOf = f => { f = String(f || '').trim().toLowerCase(); if (!f) return 3; if (f === 'card sent' || f === 'follow-up sent') return 7; if (f === 'card 7 sent' || f === 'follow-up 7 sent') return 14; return 0; };\nconst FREE = /^(gmail|yahoo|ymail|hotmail|outlook|live|icloud|me|aol|proton|protonmail|googlemail)\\./i;\nconst BOUNCE = /mailer-daemon|postmaster|delivery status notification|undeliver|address not found|could not be delivered/;\nconst AUTO = /auto-?reply|automatic reply|out of (the )?office|autoresponder|away from the office|thank you for (your email|contacting)|we have received your (email|message)|will get back to you/i;\nconst inbox = [];\ntry { $('Check the outreach inbox').all().forEach(i => { if (i.json && (i.json.id || i.json.threadId)) inbox.push({ s: JSON.stringify(i.json).toLowerCase(), from: String(i.json.From || '').toLowerCase(), subj: String(i.json.Subject || ''), snip: String(i.json.snippet || '') }); }); } catch (e) {}\nconst heard = to => { const dom = to.split('@')[1] || ''; let r = ''; for (const m of inbox) { if (!m.s.includes(to)) continue; if (BOUNCE.test(m.s)) { r = 'bounced'; continue; } const fromLead = FREE.test(dom) ? m.from.includes(to) : m.from.includes('@' + dom); if (fromLead && !AUTO.test(m.subj + ' ' + m.snip.slice(0, 300))) return 'yes'; } return r; };\nconst out = [];\nconst when = DateTime.now().setZone('__TIMEZONE__').toFormat('yyyy-MM-dd HH:mm');\nfor (const r of $input.all().map(i => i.json || {})) {\n  if (!r.id || String(r.channel) !== 'email' || !/^sent/i.test(String(r.status || ''))) continue;\n  const stage = stageOf(r.followup);\n  if (!stage) continue;\n  const to = key(r.contact);\n  if (!to.includes('@') || block.has(to)) continue;\n  const sentAt = DateTime.fromFormat(String(r.sent_on || ''), 'yyyy-MM-dd HH:mm', { zone: '__TIMEZONE__' });\n  if (!sentAt.isValid || now.diff(sentAt, 'days').days < stage) continue;\n  const got = heard(to);\n  if (got) { out.push({ json: { lead_id: r.id, business: r.business, contact: to, send_card: false, reply: got, followup: got === 'yes' ? 'replied - no follow-up' : 'bounced - no follow-up', when } }); continue; }\n  let biz = String(r.business || '').replace(/\\s*\\b(ltd|limited|plc|nig(eria)?|enterprises?|ventures?|inc)\\.?\\s*$/i, '').replace(/[,.\\s]+$/, '').trim();\n  biz = biz.split(/\\s+/).slice(0, 2).join(' ').replace(/[\\s&,.\\-]+$|\\s+(and|of|the|with|for)$/i, '').trim() || 'there';\n  const text = T[typeOf(r.category)][stage === 3 ? 0 : stage === 7 ? 1 : 2];\n  const body = text + '\\n\\n' + STOP + SIGN;\n  const subject = 'Following up: ' + (String(r.subject || '').trim() || 'my note to ' + biz);\n  const draft = 'https://mail.google.com/mail/?authuser=' + enc(OUTREACH_GMAIL) + '&view=cm&fs=1&to=' + enc(to) + '&su=' + enc(subject) + '&body=' + enc(body);\n  const token = Array.from({ length: 24 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('');\n  const marker = stage === 3 ? 'card sent' : 'card ' + stage + ' sent';\n  const card = 'FOLLOW-UP (' + stage + ' days)  |  ' + r.business + '\\nEmail: ' + to + '\\nFirst email marked sent: ' + r.sent_on +\n    '\\n\\nOnly send this if they have NOT replied, said stop or bounced. If they did, tap that button instead and nothing more goes out.' +\n    '\\n\\nSubject: ' + subject + '\\n\\n' + body +\n    '\\n\\n✉️ Open follow-up draft = Gmail with everything filled in (best: paste it as a Reply under your first email in Sent, so they see both). Press Send yourself, then tap Mark as sent.';\n  out.push({ json: { lead_id: r.id, business: r.business, contact: to, send_card: true, stage, marker, subject, message: body, words: words(text), token, draft_link: draft, card } });\n}\nreturn out.slice(0, 15);\n"
+      }
+    },
+    {
+      "id": "f4af5097-d6a7-422c-8a88-4c1007d4e956",
+      "name": "Save the follow-up link",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_CARDS__"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $json.token }}",
+            "phone": "={{ $json.contact }}",
+            "message": "={{ $json.message }}",
+            "business": "={{ $json.business }}",
+            "subject": "={{ $json.subject }}",
+            "card": "={{ String($json.card || '').replace(/\\S*\\s*Open follow-up draft[\\s\\S]*$/, '✉️ Send follow-up now = sends this email from your outreach Gmail right away and marks it as sent.') }}",
+            "claimed": "open"
+          },
+          "schema": [
+            {
+              "id": "token",
+              "displayName": "token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business",
+              "displayName": "business",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "card",
+              "displayName": "card",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "claimed",
+              "id": "claimed",
+              "required": false,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "49d5db5a-d098-4012-abf9-915444a206a5",
+      "name": "Ask the owner: follow-up",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "__TELEGRAM_CHAT_ID__",
+        "text": "={{ String($('Who needs a follow-up').item.json.card || '').replace(/\\S*\\s*Open follow-up draft[\\s\\S]*$/, '✉️ Send follow-up now = sends this email from your outreach Gmail right away and marks it as sent.').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|fe|' + $('Who needs a follow-up').item.json.token }}"
+                    },
+                    "text": "✉️ Send follow-up now"
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Mark as sent",
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|fs|' + $('Who needs a follow-up').item.json.token }}"
+                    }
+                  },
+                  {
+                    "text": "Skip",
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|fk|' + $('Who needs a follow-up').item.json.token }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "💬 They replied",
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|fr|' + $('Who needs a follow-up').item.json.token }}"
+                    }
+                  },
+                  {
+                    "text": "↩️ Bounced",
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|fb|' + $('Who needs a follow-up').item.json.token }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🚫 Said stop",
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|fx|' + $('Who needs a follow-up').item.json.token }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b8b9c304-55c7-4469-858d-80f8a0e0e46c",
+      "name": "Remember the follow-up card",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_CARDS__"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "token",
+              "condition": "eq",
+              "keyValue": "={{ $('Who needs a follow-up').item.json.token }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "tg_msg": "={{ $json.result && $json.result.message_id ? String($json.result.message_id) : '' }}"
+          },
+          "schema": [
+            {
+              "id": "tg_msg",
+              "displayName": "tg_msg",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ed5e2947-fa2f-43ef-ac89-d999369bcb96",
+      "name": "Mark follow-up card shown",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Who needs a follow-up').item.json.lead_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "followup": "={{ $('Who needs a follow-up').item.json.marker || 'card sent' }}",
+            "followup_on": "={{ $now.setZone('__TIMEZONE__').toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "schema": [
+            {
+              "id": "followup",
+              "displayName": "followup",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_on",
+              "displayName": "followup_on",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3e1a6cde-805e-401f-9c16-d1ce68cdc6c4",
+      "name": "Check the outreach inbox",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        336,
+        200
+      ],
+      "parameters": {
+        "filters": {
+          "q": "in:inbox newer_than:30d"
+        },
+        "limit": 200,
+        "operation": "getAll",
+        "resource": "message",
+        "returnAll": false,
+        "simple": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "a837f72b-36b0-4d34-abc7-721e42b4f1b0",
+      "name": "Still needs a follow-up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        784,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.send_card }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5af8ff2c-24aa-48cd-b9d8-77b875900fd0",
+      "name": "Save the reply they sent",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1008,
+        200
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reply",
+              "id": "reply",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reply_on",
+              "id": "reply_on",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "followup",
+              "id": "followup",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "followup_on",
+              "id": "followup_on",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "followup": "={{ $json.followup }}",
+            "followup_on": "={{ $json.when }}",
+            "reply": "={{ $json.reply }}",
+            "reply_on": "={{ $json.when }}"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $json.lead_id }}"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "update",
+        "options": {},
+        "resource": "row"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2b0d893b-997e-4b37-93a5-dcdce125d875",
+      "name": "Max 5 follow-up cards a day",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        728,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// at most 5 follow-up cards a day (the rest wait for tomorrow; their stage only moves when a card is shown). Reply/bounce saves always pass.\nlet n = 0;\nreturn $input.all().filter(i => { if (!i.json || !i.json.send_card) return true; n += 1; return n <= 5; });\n",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Email follow-ups\nEvery morning at 9:47 (edit in the first node).\n\nChecks your outreach inbox first. Replies, bounces and Do-not-contact addresses never get a follow-up.\nMax 5 follow-up cards a day. Nothing is sent here: you tap Send follow-up now on the card.",
+        "height": 240,
+        "width": 420
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -380
+      ],
+      "id": "7d6676af-0098-421d-9c34-926444dcde70",
+      "name": "Read me"
+    }
+  ],
+  "connections": {
+    "Every morning 9:47": {
+      "main": [
+        [
+          {
+            "node": "Load do-not-contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load email leads": {
+      "main": [
+        [
+          {
+            "node": "Who needs a follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save the follow-up link": {
+      "main": [
+        [
+          {
+            "node": "Ask the owner: follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the owner: follow-up": {
+      "main": [
+        [
+          {
+            "node": "Remember the follow-up card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember the follow-up card": {
+      "main": [
+        [
+          {
+            "node": "Mark follow-up card shown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load do-not-contact": {
+      "main": [
+        [
+          {
+            "node": "Check the outreach inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check the outreach inbox": {
+      "main": [
+        [
+          {
+            "node": "Load email leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still needs a follow-up?": {
+      "main": [
+        [
+          {
+            "node": "Save the follow-up link",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save the reply they sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Who needs a follow-up": {
+      "main": [
+        [
+          {
+            "node": "Max 5 follow-up cards a day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Max 5 follow-up cards a day": {
+      "main": [
+        [
+          {
+            "node": "Still needs a follow-up?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__"
+  },
+  "pinData": {},
+  "meta": {
+    "description": "Every morning: checks your outreach Gmail inbox for replies and bounces, then makes up to 5 follow-up cards for email leads that have gone quiet (day 3, 7, 14)."
+  }
+}

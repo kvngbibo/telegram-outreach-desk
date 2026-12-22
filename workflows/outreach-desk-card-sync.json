@@ -1,0 +1,1856 @@
+{
+  "name": "Outreach desk - card sync",
+  "nodes": [
+    {
+      "id": "1275b220-a7fe-4496-9cd7-c65f6cd23996",
+      "name": "Telegram button tap",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "e9480af3-f13f-4874-b602-491aae5184db",
+      "name": "What happened?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Reads ONE Telegram button tap and turns it into an action. Anything that is not a valid tap from you is ignored.\n// Buttons: o|s Mark as sent, o|k Skip, o|d Do not contact, o|r They replied, o|e Send this email,\n// follow-up cards: o|fs sent, o|fk skip, o|fr replied, o|fx said stop, o|fb bounced, o|fe Send follow-up now.\nconst OWNER_CHAT_ID = '__TELEGRAM_CHAT_ID__';\nconst ACT = { s: 'sent', k: 'skip', d: 'dnc', r: 'replied', e: 'email_send', fs: 'f_sent', fk: 'f_skip', fr: 'f_replied', fx: 'f_stop', fb: 'f_bounced', fe: 'f_email_send' };\nconst out = [];\nfor (const it of $input.all()) {\n  const cq = (it.json || {}).callback_query;\n  if (!cq) continue;\n  const m = String(cq.data || '').match(/^o\\|(s|k|d|r|e|fs|fk|fr|fx|fb|fe)\\|([a-z0-9]{8,40})$/);\n  // only YOU can press these buttons: the tap must come from your own Telegram account\n  if (!m || String((cq.from || {}).id) !== OWNER_CHAT_ID) continue;\n  const msg = cq.message || {};\n  out.push({ json: { kind: 'tg', act: ACT[m[1]], token: m[2], contact: '', cb_id: String(cq.id || ''), chat_id: String((msg.chat || {}).id || OWNER_CHAT_ID), msg_id: String(msg.message_id || '') } });\n}\nreturn out.slice(0, 1);",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "839ed1ce-fca2-48c7-adbd-8007a1d94068",
+      "name": "Find the card",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_CARDS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "token",
+              "keyValue": "={{ $json.token || '__none__' }}"
+            },
+            {
+              "condition": "eq",
+              "keyName": "phone",
+              "keyValue": "={{ $json.contact || '__none__' }}"
+            }
+          ]
+        },
+        "matchType": "anyCondition",
+        "operation": "get",
+        "resource": "row",
+        "returnAll": true
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "017d58ed-5cb7-48e9-a024-133d4a985ee7",
+      "name": "Pick the card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const w = $('What happened?').first().json;\nconst key = c => { c = String(c || '').trim().toLowerCase(); return (c.includes('@') || c.startsWith('ig:')) ? c : c.replace(/[^0-9]/g, ''); };\nconst rows = $input.all().map(i => i.json).filter(r => r && r.id && (w.token ? r.token === w.token : key(r.phone) === w.contact));\nrows.sort((a, b) => Number(b.id) - Number(a.id));\nconst r = rows[0] || {};\nconst phone = key(r.phone) || w.contact;\n// message + subject travel with the card so the follow-up email can be sent from it.\nreturn [{ json: { ...w, phone, business: r.business || '', token: w.token || r.token || '', card: r.card || '', message: r.message || '', subject: r.subject || '', tg_msg: w.msg_id || String(r.tg_msg || ''), found: !!r.id } }];\n",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "48ef50a7-0e74-48fb-80cc-85a4c3aa4bec",
+      "name": "Tapped in Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.kind }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "tg"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5df959eb-cc29-4ccb-bb42-ea71139cdcb3",
+      "name": "Save it on the lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        -120
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "status",
+              "id": "status",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "sent_on",
+              "id": "sent_on",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "sent_on": "={{ $now.setZone('__TIMEZONE__').toFormat('yyyy-MM-dd HH:mm') }}",
+            "status": "={{ $json.via_email ? 'sent (email from server)' : ($json.act === 'sent' ? 'sent (from Telegram)' : 'skipped') }}"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "contact",
+              "keyValue": "={{ $json.phone || '__none__' }}"
+            },
+            {
+              "condition": "like",
+              "keyName": "status",
+              "keyValue": "approved%"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "update",
+        "options": {},
+        "resource": "row"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "3f95ff34-a400-4860-9306-9f6a7837eb9c",
+      "name": "Answer the tap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        -120
+      ],
+      "parameters": {
+        "additionalFields": {
+          "text": "={{ (() => { const a = $('Pick the card').first().json.act; return a === 'email_send' ? '✅ Email sent from your outreach Gmail - marked as sent' : a === 'sent' ? '✅ Marked as sent' : '⏭ Skipped'; })() }}"
+        },
+        "operation": "answerQuery",
+        "queryId": "={{ $('Pick the card').first().json.cb_id }}",
+        "resource": "callback"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true
+    },
+    {
+      "id": "98095254-53c1-4b78-8ccf-83bbb9ed981c",
+      "name": "Read the lead now",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "contact",
+              "keyValue": "={{ $('Pick the card').first().json.phone || '__none__' }}"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "get",
+        "resource": "row",
+        "returnAll": true
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "2c7d9c3b-fff7-444b-8a92-bac02ad422f7",
+      "name": "Card words",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// What the card should say now = whatever the Outreach Leads row says.\n// a SENT card keeps one button, 'They replied', so replies per channel can be counted. Instagram text stays tap-to-copy.\nconst p = $('Pick the card').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.id).sort((a, b) => Number(b.id) - Number(a.id));\nconst s = String((rows[0] || {}).status || '');\nconst replied = !!String((rows[0] || {}).reply || '').trim();\nconst state = /^sent/i.test(s) ? 'sent' : /^skip/i.test(s) ? 'skip' : /^approved/i.test(s) ? 'open' : '';\nconst where = /telegram/i.test(s) ? ' in Telegram' : /email/i.test(s) ? ' by email' : '';\nconst at = DateTime.now().setZone('__TIMEZONE__').toFormat('HH:mm');\nconst base = String(p.card || '');\nif (!p.tg_msg || !base || !state) return [];\nconst tail = state === 'sent' ? '\\n\\n✅ MARKED AS SENT' + where + ' · ' + at : state === 'skip' ? '\\n\\n⏭ SKIPPED' + where + ' · ' + at : '';\nconst esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace('[[COPY]]', '<pre>').replace('[[/COPY]]', '</pre>');\nreturn [{ json: { chat_id: p.chat_id, msg_id: p.tg_msg, text: esc(base + tail), open: state === 'open', sent: state === 'sent' && !replied, token: p.token } }];\n",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a07954d4-4296-416f-bba9-749d891f4855",
+      "name": "Still open?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.open }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "71786586-cd89-43bb-ba06-2baed990bcf6",
+      "name": "Card done: show it",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        100
+      ],
+      "parameters": {
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ $json.chat_id }}",
+        "messageId": "={{ $json.msg_id }}",
+        "messageType": "message",
+        "operation": "editMessageText",
+        "replyMarkup": "none",
+        "resource": "message",
+        "text": "={{ $json.text }}"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "aa91a0d8-1678-4974-85ef-ae454df217a2",
+      "name": "First-card tap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        784,
+        -260
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ ['sent', 'skip', 'open'].includes($json.act) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "daed2b50-eca6-4c2b-95ee-95995dbda160",
+      "name": "Stop, reply or follow-up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        -420
+      ],
+      "parameters": {
+        "jsCode": "// Do not contact, They replied, and every follow-up button. Said stop / Do not contact = blocked on EVERY channel.\n// 'reply' column = what happened after the send (yes / said stop / bounced) so replies can be compared per channel after 2 weeks.\n// follow-up cards now come in 3 stages (day 3 / 7 / 14). Mark as sent saves the stage in the 'followup' column: 'follow-up sent' (day 3), 'follow-up 7 sent', 'follow-up 14 sent'.\n// via_email = the server sent the follow-up (Send follow-up now), so the card and the tap answer say so.\nconst p = $json;\nconst when = DateTime.now().setZone('__TIMEZONE__').toFormat('yyyy-MM-dd HH:mm');\nconst stage = (String(p.card || '').match(/^FOLLOW-UP \\((\\d+) days\\)/) || [])[1] || '3';\nconst FOLLOW = { replied: 'replied - no follow-up', f_sent: stage === '3' ? 'follow-up sent' : 'follow-up ' + stage + ' sent', f_skip: 'follow-up skipped', f_replied: 'replied - no follow-up', f_stop: 'said stop', f_bounced: 'bounced - no follow-up' };\nconst REPLY = { replied: 'yes', f_replied: 'yes', f_stop: 'said stop', f_bounced: 'bounced' };\nconst TAIL = { dnc: '🚫 DO NOT CONTACT - blocked on every channel', replied: '💬 THEY REPLIED - no follow-up', f_sent: p.via_email ? '✅ FOLLOW-UP EMAIL SENT from your outreach Gmail' : '✅ FOLLOW-UP MARKED AS SENT', f_skip: '⏭ FOLLOW-UP SKIPPED', f_replied: '💬 THEY REPLIED - no follow-up', f_stop: '🚫 SAID STOP - blocked on every channel', f_bounced: '↩️ BOUNCED - no follow-up' };\nconst ANSWER = { dnc: '🚫 Added to Do-not-contact', replied: '💬 Noted: they replied', f_sent: p.via_email ? '✅ Follow-up email sent' : '✅ Follow-up marked as sent', f_skip: '⏭ Follow-up skipped', f_replied: '💬 Noted: they replied', f_stop: '🚫 Added to Do-not-contact', f_bounced: '↩️ Noted: bounced' };\nconst at = DateTime.now().setZone('__TIMEZONE__').toFormat('HH:mm');\nconst esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace('[[COPY]]', '<pre>').replace('[[/COPY]]', '</pre>');\nconst text = esc(String(p.card || '') + '\\n\\n' + (TAIL[p.act] || 'DONE') + ' · ' + at);\nreturn [{ json: { ...p, followup: FOLLOW[p.act] || '', reply: REPLY[p.act] || '', when, add_dnc: p.act === 'dnc' || p.act === 'f_stop', is_reply: !!REPLY[p.act], answer: ANSWER[p.act] || 'Done', text } }];\n",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "51982d9c-cda5-4fe2-91e9-c8caf74f09b6",
+      "name": "Do not contact on the first card?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1232,
+        -420
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.act === 'dnc' }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1abc9b01-4a1e-4173-bb2b-882b977e41a2",
+      "name": "Mark the lead do-not-contact",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1456,
+        -560
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "status",
+              "id": "status",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reply_on",
+              "id": "reply_on",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "reply_on": "={{ $('Stop, reply or follow-up').first().json.when }}",
+            "status": "do not contact"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "contact",
+              "keyValue": "={{ $('Stop, reply or follow-up').first().json.phone || '__none__' }}"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "update",
+        "options": {},
+        "resource": "row"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "0e2e1ffe-8167-48b1-b12f-22a0d7f72603",
+      "name": "Reply news?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1456,
+        -380
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.is_reply }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e4f3a294-191a-497d-a25a-d44d16f20f0c",
+      "name": "Save the reply",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        -440
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reply",
+              "id": "reply",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reply_on",
+              "id": "reply_on",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "followup",
+              "id": "followup",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "followup_on",
+              "id": "followup_on",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "followup": "={{ $('Stop, reply or follow-up').first().json.followup }}",
+            "followup_on": "={{ $('Stop, reply or follow-up').first().json.when }}",
+            "reply": "={{ $('Stop, reply or follow-up').first().json.reply }}",
+            "reply_on": "={{ $('Stop, reply or follow-up').first().json.when }}"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "contact",
+              "keyValue": "={{ $('Stop, reply or follow-up').first().json.phone || '__none__' }}"
+            },
+            {
+              "condition": "like",
+              "keyName": "status",
+              "keyValue": "sent%"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "update",
+        "options": {},
+        "resource": "row"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "b97550df-27a5-41d8-aa60-6e64e3fa364b",
+      "name": "Save the follow-up",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        -300
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "followup",
+              "id": "followup",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "followup_on",
+              "id": "followup_on",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "followup": "={{ $('Stop, reply or follow-up').first().json.followup }}",
+            "followup_on": "={{ $('Stop, reply or follow-up').first().json.when }}"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "contact",
+              "keyValue": "={{ $('Stop, reply or follow-up').first().json.phone || '__none__' }}"
+            },
+            {
+              "condition": "like",
+              "keyName": "status",
+              "keyValue": "sent%"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "update",
+        "options": {},
+        "resource": "row"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "1040b35b-66e9-4936-9c12-e8a3f387b91c",
+      "name": "Add to the list?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1904,
+        -420
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $('Stop, reply or follow-up').first().json.add_dnc }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1672463-95bd-47a0-b961-d1145b2bca92",
+      "name": "Add to do-not-contact",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2128,
+        -520
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "contact",
+              "id": "contact",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "business",
+              "id": "business",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reason",
+              "id": "reason",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "added",
+              "id": "added",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "added": "={{ $('Stop, reply or follow-up').first().json.when }}",
+            "business": "={{ $('Stop, reply or follow-up').first().json.business }}",
+            "contact": "={{ $('Stop, reply or follow-up').first().json.phone }}",
+            "reason": "={{ $('Stop, reply or follow-up').first().json.act === 'dnc' ? 'Owner tapped Do not contact' : 'said stop' }}"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_DNC__"
+        },
+        "operation": "insert",
+        "options": {},
+        "resource": "row"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "24d93bda-01a5-43e8-b834-162c20444386",
+      "name": "Answer the stop or reply tap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2352,
+        -420
+      ],
+      "parameters": {
+        "additionalFields": {
+          "text": "={{ $('Stop, reply or follow-up').first().json.answer }}"
+        },
+        "operation": "answerQuery",
+        "queryId": "={{ $('Stop, reply or follow-up').first().json.cb_id }}",
+        "resource": "callback"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true
+    },
+    {
+      "id": "0baf1004-be43-48a5-84b3-594377d4bd5e",
+      "name": "Close that card",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2576,
+        -420
+      ],
+      "parameters": {
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ $('Stop, reply or follow-up').first().json.chat_id }}",
+        "messageId": "={{ $('Stop, reply or follow-up').first().json.tg_msg }}",
+        "messageType": "message",
+        "operation": "editMessageText",
+        "replyMarkup": "none",
+        "resource": "message",
+        "text": "={{ $('Stop, reply or follow-up').first().json.text }}"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true
+    },
+    {
+      "id": "d7841808-1bee-4004-85f8-2bfa71e1a770",
+      "name": "Sent and no reply yet?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        260
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.sent }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d8354fab-3741-4824-a266-69d405acccf4",
+      "name": "Card sent: They replied button",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2464,
+        200
+      ],
+      "parameters": {
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ $json.chat_id }}",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "additionalFields": {
+                      "callback_data": "={{ 'o|r|' + $json.token }}"
+                    },
+                    "text": "💬 They replied"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "messageId": "={{ $json.msg_id }}",
+        "messageType": "message",
+        "operation": "editMessageText",
+        "replyMarkup": "inlineKeyboard",
+        "resource": "message",
+        "text": "={{ $json.text }}"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true
+    },
+    {
+      "id": "8b1501ce-f538-498f-88ce-87153d965e76",
+      "name": "Ask for the next card",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2688,
+        100
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "jsonBody": "{\"from\": \"card sync\"}",
+        "method": "POST",
+        "options": {
+          "timeout": 20000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "url": "__N8N_BASE_URL__/webhook/__NEXT_CARD_PATH__"
+      }
+    },
+    {
+      "id": "2d725510-11e6-4160-aaa0-9d31c3f3ecc1",
+      "name": "Send email tap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        784,
+        -560
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ ['email_send', 'f_email_send'].includes($json.act) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "985d614b-0062-4297-ad33-e7a242c149c3",
+      "name": "Read the email lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1008,
+        -760
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_LEADS__"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "ilike",
+              "keyName": "contact",
+              "keyValue": "={{ $('Pick the card').first().json.phone || '__none__' }}"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "get",
+        "resource": "row",
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "dee49cc0-b812-4a67-8db6-b22e78df4777",
+      "name": "Prepare the email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        -760
+      ],
+      "parameters": {
+        "jsCode": "// Send this email. Only sends when the lead is still open (approved), is an email lead, and has a subject and text. Nothing else is ever sent from here.\n// Send follow-up now (o|fe). Sends the follow-up text saved on the card, only when the lead is 'sent', the card marker is 'card sent' / 'card 7 sent' / 'card 14 sent' (card shown, not yet sent or closed), the tapped card is that same stage (3 / 7 / 14 days) and no real reply is saved (an auto-reply note does not count).\nconst p = $('Pick the card').first().json;\nconst fu = p.act === 'f_email_send';\nconst want = String(p.phone || '').trim().toLowerCase();\nconst rows = $input.all().map(i => i.json).filter(r => r && r.id && String(r.contact || '').trim().toLowerCase() === want).sort((a, b) => Number(b.id) - Number(a.id));\nconst r = rows[0] || {};\nconst block = new Set();\ntry { $('Load do-not-contact').all().forEach(i => { const c = String((i.json && i.json.contact) || '').trim().toLowerCase(); if (c) block.add(c); }); } catch (e) {}\nconst to = String(r.contact || '').trim();\nconst st = String(r.status || '');\nconst mk = String(r.followup || '').trim().toLowerCase();\nconst mm = mk.match(/^card(?: (\\d+))? sent$/);\nconst markStage = mm ? (mm[1] || '3') : '';\nconst cardStage = (String(p.card || '').match(/^FOLLOW-UP \\((\\d+) days\\)/) || [])[1] || '';\nconst open = fu ? (/^sent/i.test(st) && !!markStage && (!String(r.reply || '').trim() || /^auto-reply/i.test(String(r.reply || '').trim()))) : /^approved/i.test(st);\nconst validTo = r.channel === 'email' && /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(to);\nconst body = String((fu ? p.message : r.message) || '').trim();\nconst subject = String((fu ? p.subject : r.subject) || '').trim();\nlet why = '';\nif (!r.id) why = 'Could not find this lead. Nothing was sent.';\nelse if (fu && !p.found) why = 'Could not find this follow-up card. Nothing was sent.';\nelse if (!open) why = fu ? 'This follow-up was already sent, skipped or closed. Nothing was sent.' : 'This card was already sent or skipped. Nothing was sent.';\nelse if (fu && cardStage !== markStage) why = 'This is an older follow-up card. Use the newest card for this business. Nothing was sent.';\nelse if (block.has(want)) why = 'This contact is on your Do-not-contact list. Nothing was sent.';\nelse if (!validTo) why = 'This card is not an email lead. Nothing was sent.';\nelse if (!body || !subject) why = 'The email text is empty. Nothing was sent.';\nreturn [{ json: { ...p, can_send: !why, why, to, subject, body } }];\n",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c31dd9d0-d4a9-41d9-86ed-d42a61629380",
+      "name": "Ready to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1456,
+        -760
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.can_send }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "65fc5cf0-1d58-4f6d-acb7-9154b1c45fd5",
+      "name": "Send the email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1680,
+        -860
+      ],
+      "parameters": {
+        "emailType": "text",
+        "message": "={{ $('Prepare the email').first().json.body }}",
+        "operation": "send",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "__SENDER_NAME__"
+        },
+        "resource": "message",
+        "sendTo": "={{ $('Prepare the email').first().json.to }}",
+        "subject": "={{ $('Prepare the email').first().json.subject }}"
+      }
+    },
+    {
+      "id": "e3fcd4ba-dc01-46e3-b9f6-3333c82cc4bd",
+      "name": "Did it send?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        -860
+      ],
+      "parameters": {
+        "jsCode": "const prep = $('Prepare the email').first().json;\nconst g = $input.first().json || {};\nconst ok = !!g.id && !g.error;\nreturn [{ json: { ...prep, ok, why: ok ? '' : 'Gmail did not send it. Nothing was marked. Tap the same button to try again.' } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "8cffaa77-c3c8-48d0-8099-6e8a5c372811",
+      "name": "Sent OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2128,
+        -860
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "66fef213-a362-479b-a87a-c124b2679112",
+      "name": "Count it as a sent tap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        -940
+      ],
+      "parameters": {
+        "jsCode": "// The email really went out. A first card becomes a normal Mark as sent tap (saves the lead, edits the card, asks for the next card).\n// a follow-up becomes a follow-up Mark as sent tap (saves the stage, closes the card).\nconst p = $('Pick the card').first().json;\nreturn [{ json: { ...p, act: p.act === 'f_email_send' ? 'f_sent' : 'sent', via_email: true } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "9833fb28-12f9-4c0e-b9f1-6c724ea960ce",
+      "name": "Tell the owner what happened",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2352,
+        -740
+      ],
+      "parameters": {
+        "additionalFields": {
+          "showAlert": true,
+          "text": "={{ String($json.why || 'Nothing was sent.').slice(0, 190) }}"
+        },
+        "operation": "answerQuery",
+        "queryId": "={{ $json.cb_id }}",
+        "resource": "callback"
+      }
+    },
+    {
+      "id": "85508146-d6c4-4f49-8c92-29d5822d9752",
+      "name": "Follow-up email sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2576,
+        -940
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.act === 'f_sent' }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_CARDS__",
+          "cachedResultName": "Outreach Cards"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "token",
+              "condition": "eq",
+              "keyValue": "={{ $('Pick the card').first().json.token || '__none__' }}"
+            },
+            {
+              "keyName": "claimed",
+              "condition": "eq",
+              "keyValue": "open"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "claimed",
+              "displayName": "claimed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "claimed": "sending"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1456,
+        -860
+      ],
+      "id": "32bb9264-0c36-44b7-85a4-ac6405d7bf45",
+      "name": "Claim the card",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.id }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        -860
+      ],
+      "id": "92f7f3ad-02c6-4839-9137-ab892e6b6a32",
+      "name": "Won the claim?"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_CARDS__",
+          "cachedResultName": "Outreach Cards"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "token",
+              "condition": "eq",
+              "keyValue": "={{ $('Pick the card').first().json.token || '__none__' }}"
+            },
+            {
+              "keyName": "claimed",
+              "condition": "eq",
+              "keyValue": "sending"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "claimed",
+              "displayName": "claimed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "claimed": "open"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2352,
+        -560
+      ],
+      "id": "911af3c5-20a5-4a4d-a40f-1e773a7234c3",
+      "name": "Release the claim",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID_DNC__",
+          "cachedResultName": "Do Not Contact"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        784,
+        -760
+      ],
+      "id": "38252e25-b462-46af-9100-6edaa5000ef7",
+      "name": "Load do-not-contact",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Pick the card').first().json;\nreturn [{ json: { ...p, ok: false, why: 'This card was already sent or is being sent. Nothing was sent twice.' } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -700
+      ],
+      "id": "b55893c4-8d8b-4f4f-8a30-7610a251a9c3",
+      "name": "Already being sent"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Did it send?').first().json }];",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2576,
+        -560
+      ],
+      "id": "76a019e4-f7ee-40ff-bea2-3abb426d38d7",
+      "name": "Back to the message"
+    },
+    {
+      "parameters": {
+        "content": "## Card sync\nStarts when you tap a button on a card in Telegram.\n\nOnly taps from YOUR Telegram account are accepted.\nEmail is sent only from Send this email / Send follow-up now, and only if the lead is still open.\n\nUses a Telegram Trigger: your bot can only have one webhook (see docs/SETUP.md).",
+        "height": 240,
+        "width": 420
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -380
+      ],
+      "id": "9139d86a-80e8-4d14-8a09-f63b1492d945",
+      "name": "Read me"
+    }
+  ],
+  "connections": {
+    "Telegram button tap": {
+      "main": [
+        [
+          {
+            "node": "What happened?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What happened?": {
+      "main": [
+        [
+          {
+            "node": "Find the card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find the card": {
+      "main": [
+        [
+          {
+            "node": "Pick the card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tapped in Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Save it on the lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read the lead now",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save it on the lead": {
+      "main": [
+        [
+          {
+            "node": "Answer the tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer the tap": {
+      "main": [
+        [
+          {
+            "node": "Read the lead now",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the lead now": {
+      "main": [
+        [
+          {
+            "node": "Card words",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Card words": {
+      "main": [
+        [
+          {
+            "node": "Still open?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still open?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Sent and no reply yet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First-card tap?": {
+      "main": [
+        [
+          {
+            "node": "Tapped in Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop, reply or follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop, reply or follow-up": {
+      "main": [
+        [
+          {
+            "node": "Do not contact on the first card?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Do not contact on the first card?": {
+      "main": [
+        [
+          {
+            "node": "Mark the lead do-not-contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply news?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply news?": {
+      "main": [
+        [
+          {
+            "node": "Save the reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save the follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark the lead do-not-contact": {
+      "main": [
+        [
+          {
+            "node": "Add to the list?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save the reply": {
+      "main": [
+        [
+          {
+            "node": "Add to the list?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save the follow-up": {
+      "main": [
+        [
+          {
+            "node": "Add to the list?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to the list?": {
+      "main": [
+        [
+          {
+            "node": "Add to do-not-contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer the stop or reply tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to do-not-contact": {
+      "main": [
+        [
+          {
+            "node": "Answer the stop or reply tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer the stop or reply tap": {
+      "main": [
+        [
+          {
+            "node": "Close that card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent and no reply yet?": {
+      "main": [
+        [
+          {
+            "node": "Card sent: They replied button",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Card done: show it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Card done: show it": {
+      "main": [
+        [
+          {
+            "node": "Ask for the next card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Card sent: They replied button": {
+      "main": [
+        [
+          {
+            "node": "Ask for the next card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick the card": {
+      "main": [
+        [
+          {
+            "node": "Send email tap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email tap?": {
+      "main": [
+        [
+          {
+            "node": "Load do-not-contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "First-card tap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the email lead": {
+      "main": [
+        [
+          {
+            "node": "Prepare the email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare the email": {
+      "main": [
+        [
+          {
+            "node": "Ready to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready to send?": {
+      "main": [
+        [
+          {
+            "node": "Claim the card",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell the owner what happened",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send the email": {
+      "main": [
+        [
+          {
+            "node": "Did it send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did it send?": {
+      "main": [
+        [
+          {
+            "node": "Sent OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent OK?": {
+      "main": [
+        [
+          {
+            "node": "Count it as a sent tap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release the claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count it as a sent tap": {
+      "main": [
+        [
+          {
+            "node": "Follow-up email sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow-up email sent?": {
+      "main": [
+        [
+          {
+            "node": "Stop, reply or follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tapped in Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim the card": {
+      "main": [
+        [
+          {
+            "node": "Won the claim?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Won the claim?": {
+      "main": [
+        [
+          {
+            "node": "Send the email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already being sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load do-not-contact": {
+      "main": [
+        [
+          {
+            "node": "Read the email lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already being sent": {
+      "main": [
+        [
+          {
+            "node": "Tell the owner what happened",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release the claim": {
+      "main": [
+        [
+          {
+            "node": "Back to the message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Back to the message": {
+      "main": [
+        [
+          {
+            "node": "Tell the owner what happened",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__"
+  },
+  "pinData": {},
+  "meta": {
+    "description": "Handles every Telegram button tap (Mark as sent, Skip, Do not contact, They replied, Send this email, Send follow-up now) and asks for the next card."
+  }
+}
